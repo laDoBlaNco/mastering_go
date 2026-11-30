@@ -381,12 +381,213 @@ func main() {
 	slice4 = Insert(slice4, 5, 99)
 	fmt.Println(slice4)
 
-	/* 
-	Append: An example
+	/*
+		Append: An example
 
-	
+		A few sections back, we wrote an Extend function that extends a slice by
+		one element. it was buggy, though, because if the slice's cap was too small
+		the function would crash. (Our Insert example has the same problem). Now
+		we have the pieces in place to fix that, so let's refactor below.
 	*/
+	slice5 := make([]int, 0, 5)
+	for i := 0; i < 10; i++ {
+		slice5 = Extend(slice5, i)
+		fmt.Printf("len=%d cap=%d slice=%v\n", len(slice5), cap(slice5), slice5)
+		fmt.Println("address of the 0th element:", &slice5[0])
+	}
+	/*
+		We notice the reallocation when the initial array of size 5 is full. Both
+		the capacity and the address of the zeroth element change when the new
+		array is allocated.
+
+		With this new robust Extend function as a guide, let's write an even nicer
+		function that lets us extend the slice by multiple elements. To do this,
+		we use Go's ability to turn a list of function arguments into a slice when
+		the function is called. Go's variadic function facility
+
+		We call the function Append. For the first version, we can just call Extend
+		repeatedly so the mechanism of the variadic function is clear. The
+		signature is this:
+			func myAppend(slice []int, items ...int) []int
+	*/
+	// Note we are using composite literal syntax here which consists of the
+	// type of the slice followed by its elements in braces []int{...}
+	slice6 := []int{0, 1, 2, 3, 4}
+	fmt.Println(slice6)
+	slice6 = myAppend(slice6, 5, 6, 7, 8)
+	fmt.Println(slice6)
+
+	/*
+		The myAppend function is interesting for another reason. Not only can we
+		append elements, we can append a whole second slice by "exploding"
+		(spreading in JS) the slice into arguments using the ... notation at the
+		call site:
+	*/
+	slice7 := []int{0, 1, 2, 3, 4}
+	slice8 := []int{55, 66, 77}
+	fmt.Println(slice7)
+	slice7 = myAppend(slice7, slice8...) // the ... is essential!
+	fmt.Println(slice7)
+
+	/*
+		Of course we can make myAppend more efficient by allocating no more than
+		once, building on the innards of Extend. Refactor below
+	*/
+
+	// Append: The built-in funcion
+
+	// And so we arrive at the motiviation of the design of the 'append' built-in
+	// function. It does exactly what our myAppend example does, with equivalent
+	// efficiency, but it works for any slice type
+
+	// A weakness of Go is that any generic-type operations must be provided by
+	// the run-time (THIS HAS CHANGED SINCE THEN). For that reason Go provided
+	// the built-in generic 'append' function. It works the same as our int
+	// slice version, but for ANY slice type.
+
+	// Remember, since the slice header is always updated by a call to append
+	// we need to save the returned slice after the call. In fact, the
+	// compiler won't let us call 'append' withouit saving the result.
+
+	// create a couple of starter slices
+	slice9 := []int{1, 2, 3}
+	slice10 := []int{55, 66, 77}
+	fmt.Println("Start slice9:", slice9)
+	fmt.Println("Start slice10:", slice10)
+
+	// add an item to a slice
+	slice9 = append(slice9, 4)
+	fmt.Println("Add one item:", slice9)
+
+	// add one slice to another
+	slice9 = append(slice9, slice10...)
+	fmt.Println("Add one slice:", slice9)
+
+	// make a copy of a slice (of int)
+	slice11 := append([]int(nil), slice9...)
+	fmt.Println("Copy a slice:", slice11)
+
+	// copy a slice to the end of itself
+	fmt.Println("Before append to self:", slice9)
+	slice9 = append(slice9, slice9...)
+	fmt.Println("After append to self:", slice9)
+
+	// it's worth taking a moment to think about that last one-liner of that
+	// example in detail to understand how the design of slices makes it 
+	// possible for this simple call to work correctly. 
+
+	// Nil
+	// As an aside, with out newfound knowledge we can see what the representatino
+	// of a nil slice is. Naturally, it is the zero value default of the slice
+	// header.
+	// 		sliceHeader{
+	//			Length: 0,
+	//			Capacity: 0,
+	//			ZerothElement: nil,
+	//		}
+
+	// or just sliceHeader{}
+	// The key detail is that the element pointer is nil too. A slice 
+	// created by array[0:0], has length zero (and maybe even capaicty zero)
+	// but its pointer is not nil, so its not technically a nil slice.
+	// As should be clear, an empty slice can grow (assuming it has non-zero
+	// capaicity), but a nil slice has no backing array to put values into
+	// and can never grow to hold even one element. 🤯🤯
+
+	// That said, a nil slice is functionally equivalent to a zero-length
+	// slice, even though it points to nothing. It has length zero and can
+	// be appended to, with allocation. As an example, look at our one-liner
+	// above that copies a slice by appending into a nil slice []int(nil)
+
+	// Strings
+	// Now a brief section about strings in Go, in the context of slices.
+	// Strings are actually very simple: they are just read-only slices of
+	// bytes with a bit of extra syntatic support from the language.
+
+	// Because they are read-only, there is no need for a capacity (we can't
+	// grow them), but otherwise for most purposes we can treat them just
+	// like read-only slices of bytes.
+	// We can index them to access individual bytes:
+	fmt.Println(string("/usr/ken"[0]))
+	// we can slice a string to grab a substring
+	fmt.Println(string("/usr/ken"[0:4]))
+
+	// It should be obvious by now what's going on behind the scenes when we
+	// slice a string. We can also take a normal slice of bytes and create a 
+	// string from it with simple conversion
+	bSlice:=[]byte{'k','e','v','i','n'}
+	fmt.Println(bSlice)
+	fmt.Println(string(bSlice))
+	// or go in the reverse
+	fmt.Println([]byte("Kevin"))
+
+	// The array underlying a string is hidden from view; there is no way to
+	// access it contents except through the string. That means that when we do
+	// either of these conversions, a copy of the array MUST be made. Go takes
+	// care of this, of course, so we don't have to. After either of these 
+	// conversions, modifications to the underlying byte slice don't affect
+	// the corresponding string.
+
+	// An important consequence of this slice-like design for strings is that
+	// creating a substring is very efficient. All that needs to happen is
+	// the creation of a two-word string header. Since the string is read-only
+	// the original string and the string resulting from the slice operation
+	// can share the same array safely.
+
+	// A historical note: The earliest implemenation of strings always 
+	// allocated, but when slices were added to the language, they provided
+	// a model for efficient string handling. Some of the benchmarks saw huge
+	// speedups as a result.
+
+	// Conclusion:
+	// To understand how slices work, it helps to understand how they are
+	// implemented. There is a little data structure, the slice header, that
+	// is the item associated with the slice variable, and that header describes
+	// a section (a window) of a separately allocated backing array. When we
+	// pass slice values around, the header (an insignificant 3-word struct)
+	// gets copied but the array it points to is always shared.
+
+	// Once I can appreciate how they work, slices become not only easy to use,
+	// but powerful and expreessive, especially with the help of the 'copy'
+	// and 'append' built-in functions.
 }
+
+// myAppend appends the elements to the slice
+// Efficient version by only allocating once rather than repeatedly for each
+// element
+func myAppend(slice []int, elements ...int) []int {
+	n := len(slice)
+	total := len(slice) + len(elements) // get the total length upfront
+	if total > cap(slice) {
+		// reallocate. Grow by 1.5 times the new size, so we can still grow
+		newSize := total*3/2 + 1
+		newSlice := make([]int, total, newSize)
+		copy(newSlice, slice)
+		slice = newSlice
+	}
+	slice = slice[:total] // ensuring our slice header length is what we want
+	copy(slice[n:], elements)
+	return slice
+	// Note here how we used 'copy' twice, once to move the slice data to the
+	// newly allocated memory, and then to copy items to the end of the old
+	// data
+}
+
+/* Refactored above
+// myAppend appends the items to the slice
+// First version: just loop calling Extend
+func myAppend(slice []int,items ...int)[]int{
+	for _,item:=range items{
+		slice=Extend(slice,item)
+	}
+	return slice
+
+	// Note the for loop iterating over the elements of the items argument, which
+	// has implied type []int. Also notice the use of the blank identifier _ to
+	// discard the index in the loop, which we don't need in this case
+
+}
+*/
 
 // Insert inserts the value into the slice at the specified index
 // which must be in range.
@@ -403,11 +604,33 @@ func Insert(slice []int, index, value int) []int {
 	return slice
 }
 
+/*
+Refactoring
+
+	func Extend(slice []int, element int) []int {
+		n := len(slice)
+		slice = slice[0 : n+1] // again we are reslicing but in the other direction - slice header manipulation
+		slice[n] = element     // here we are manipulating the underlying array
+		return slice           // and we return the new slice (window/view) of that array
+	}
+*/
 func Extend(slice []int, element int) []int {
 	n := len(slice)
-	slice = slice[0 : n+1] // again we are reslicing but in the other direction - slice header manipulation
-	slice[n] = element     // here we are manipulating the underlying array
-	return slice           // and we return the new slice (window/view) of that array
+	if n == cap(slice) {
+		// slice is full and must grow
+		// we double its size and add 1, so if the size is zero we still grow
+		newSlice := make([]int, len(slice), 2*len(slice)+1)
+		copy(newSlice, slice)
+		slice = newSlice
+	}
+	slice = slice[0 : n+1]
+	slice[n] = element
+	return slice
+	/*
+		In this case its  especially important to return the slice, since when it
+		reallocates the resulting slice (header) describes a different backing array
+		Usage above in main
+	*/
 }
 
 type path []byte
